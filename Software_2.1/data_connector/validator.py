@@ -80,16 +80,23 @@ def validate(message: InternalMessage)-> None:    #message：接收normalizer生
             raise ValueError("raw_data不能为空")
 
         #校验object_hint
-    for key in ("object_type", "object_id"):
 
-        # 读取 Normalizer 已经生成的对象提示
-        value = message.object_hint.get(key)
+     # 6. 校验 object_hint
+    # 允许 object_hint 为空字典
+    # 如果不为空，则必须同时包含 object_type 和 object_id
+    if message.object_hint:
 
-        # 检查字段是否存在且为非空字符串
-        if not isinstance(value, str) or not value.strip():
-            raise ValueError(
-                f"object_hint 中的 {key} 必须为非空字符串"
-            )
+        # 依次检查对象类型和对象编号
+        for key in ("object_type", "object_id"):
+
+            # 根据字段名称获取对应的值
+            value = message.object_hint.get(key)
+
+            # 必须存在、必须是字符串、不能是空字符串
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(
+                    f"object_hint 中的 {key} 必须为非空字符串"
+                )
 
             # 7. 校验内部消息的数据契约版本
     # 当前 Data Connector 仅支持 1.0 版本
