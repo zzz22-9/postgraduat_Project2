@@ -1,6 +1,10 @@
-# Software_2.1 开发约束与架构基准 V1
+# Software_2.1 开发约束与架构基准 V1.1
 
 适用范围：Software_2.1/ 及其全部子目录。基于 2026-11-26 已确认的 Data Connector 架构。本文是开发约束与架构基准，不是功能完成报告。
+
+V1.1 调整日期：2026-12-02（北京时间）。来源：用户确认的 ChatGPT 与 Gemini 联合技术评审，明确采用 SQLite 取代原 V1 的 JSONL 临时 Sink。本次仅调整 Sink 持久化方案及相应职责说明；InternalMessage V1.0 数据契约、正式五层架构、目录结构及其他模块职责和工程约束保持有效。根目录 AGENTS.md 中既有未提交内容保持原样，其中较早的“SQLite 待确认”等表述以本次明确授权及本文件的 Sink 专项基准为准。
+
+本轮仅授权架构文档、项目记录、差异审查、现有测试回归、Git Commit 与 Push；不实现 SQLite Sink、不编写建表 SQL、不开发 Pipeline 或其他模块。技术选型确认不代表功能实现或验收通过。下一阶段为 internal_messages 表结构设计及 SQLite Sink 教学开发，须等待用户下一步指令。
 
 ## 1. 开发前必须执行的指令
 
@@ -14,9 +18,11 @@
 
 当前仅开发 Data Connector（第一层）。负责数据连接、获取、解析、内部消息封装、校验与输出；不负责正式语义对象身份匹配、跨系统语义映射、动态关系推断、时空建模或 API Gateway。保留对象提示和业务上下文，不虚构缺失信息。
 
-正式要求至少支持 MQTT、OPC UA、REST API、PostgreSQL/MySQL 四类数据源，并可独立运行、联合接入。Modbus 为项目扩展方向。当前先开发 REST 与通用流水线，数据库接入暂缓而非取消。最小工厂 P1 的 MQTT/OPC UA/Modbus 载荷为本地仿真帧或合成遥测；HTTP 读取不等于真实现场协议接入。后续以隔离的真实协议测试服务验证各适配器，不为接入层擅自修改工厂核心逻辑。
+Data Connector 同时承担统一内部消息的持久化落地职责，作为第一层与第二层之间的数据缓冲层（Landing Zone），支持独立运行与验收、数据追溯、基于 InternalMessage 的历史数据重放，并与后续 Semantic Object 层解耦运行。这是持久化设计目标，实际能力以对应实现及验证为准。当前保存对象为标准化后的 InternalMessage 消息，并非完整的原始网络报文，不宣称已具备原始协议报文重放能力。持久化不包含正式语义对象生成、业务去重或关系建模。
 
-## 3. 目录架构 V1
+正式要求至少支持 MQTT、OPC UA、REST API、PostgreSQL/MySQL 四类数据源，并可独立运行、联合接入。Modbus 为项目扩展方向。当前先开发 REST 与通用流水线，外部 Database Transport 数据源接入暂缓而非取消。最小工厂 P1 的 MQTT/OPC UA/Modbus 载荷为本地仿真帧或合成遥测；HTTP 读取不等于真实现场协议接入。后续以隔离的真实协议测试服务验证各适配器，不为接入层擅自修改工厂核心逻辑。
+
+## 3. 目录架构 V1.1（结构沿用 V1）
 
 ```text
 Software_2.1/
@@ -33,7 +39,7 @@ Software_2.1/
 │   ├── parser/               # 解码及独立记录提取
 │   ├── normalizer.py         # 统一内部消息封装
 │   ├── validator.py          # 消息契约校验
-│   ├── sink/                 # 输出适配器
+│   ├── sink/                 # SQLite 持久化适配器
 │   ├── models.py             # 公共数据契约
 │   ├── pipeline.py           # 流程编排
 │   └── config.py             # 配置管理
@@ -55,7 +61,7 @@ Software_2.1/
 | Parser | RawMessage | 零到多条 ParsedRecord | 网络连接、语义匹配、写入输出 |
 | Normalizer | ParsedRecord | InternalMessage | 网络连接、正式语义对象生成 |
 | Validator | InternalMessage | 校验通过或明确错误 | 擅自修补或编造数据 |
-| Sink | 校验通过的 InternalMessage | 输出成功或错误 | 网络采集、业务解析 |
+| Sink | 经过 Validator 校验的 InternalMessage | 持久化成功或明确错误 | 网络采集、业务解析、语义映射、业务去重 |
 | Pipeline | 由入口装配的模块、配置 | 执行结果 | 硬编码特定协议、业务字段、输出实现 |
 | models.py | — | 公共数据结构 | 导入具体传输、解析、存储实现 |
 | config.py | 外部配置 | 配置数据 | 执行业务流程、保存明文秘密 |
@@ -79,10 +85,63 @@ Software_2.1/
 
 - 原 Project 2 工作区及既有未提交成果、正式数据库、历史产物、虚拟环境均受保护。当前开发在独立 Project 2-task21 工作树、feat/task21-rest-learning-20261125 分支进行，起点为 P1 提交 1b7ebec038ef8e587c85ddfd15ced3b0df6afcdc。实际状态以本地检查为准。
 - Factory_Lab 与 Software_2.1 分别使用独立虚拟环境。虚拟环境只隔离依赖，不是文件/网络沙盒。工厂测试服务必须使用独立实验数据库、批次目录和端口，启动前核对实际路径及 MES 地址。禁止为测试读取程序而调用正式写接口。
-- 初期 Sink 使用 JSONL 临时输出；不提前引入数据库产品、消息中间件或额外服务。JSONL 是阶段性实现，不是最终部署约束。
+- SQLite 为现阶段唯一 Sink 实现方案，使用 Python 标准库 sqlite3；不维护 JSONL 双写，不提前部署 MySQL、PostgreSQL、Redis 或额外消息中间件。存储归属于 sink/，不得另建重复的 Storage 模块。Data Connector 数据库与最小工厂数据库完全隔离。Database Transport 是读取外部数据库的数据输入端，Database Sink 是持久化内部消息的输出端，两者必须严格区分。本调整不影响未来 PostgreSQL/MySQL 等外部数据库数据源的接入要求，也不修改最小工厂现有 JSONL 输出。具体存储约束见第 8 节。
 - 确认 .venv、缓存、实验输出、数据库、日志、凭据不被 Git 跟踪；现有根目录忽略规则未覆盖的本地目录按需补充并检查。禁止提交正式数据或秘密。
 - 每个开发阶段先完成必要测试与审查，再按授权选择性 git add、commit、push 至开发分支；不得擅自合并 master、强制推送、清理原工作区或覆盖历史成果。记录实际测试、失败、未验证事项与后续步骤。
 
 ## 7. 开发顺序
 
 环境及数据隔离 → 架构与公共契约 → REST Transport → Parser → Normalizer → Validator/Sink → Pipeline 集成 → 真实多协议适配与联合验证。架构及不访问数据的模型单元测试可在实验数据隔离完成前开展；任何真实工厂启动和接入测试必须先完成数据隔离。每阶段只实施已确认范围，不提前建设后续四层。
+
+## 8. SQLite Sink 存储设计基准 V1.1
+
+本节为已确认的设计约束，不是 SQLite Sink 已实现的声明；具体表结构、SQL、接口与实现留待下一阶段教学开发。
+
+### 8.1 存储模型
+
+- 初期使用单张 internal_messages 表，不按照协议、数据源或业务对象类型分别建表。
+- 固定字段使用普通数据库列；raw_data、object_hint、context、metadata 使用 JSON 文本存储，保持 InternalMessage V1.0 契约语义。
+- message_id 为非空主键。internal_messages 定位为 Append-only 采集流水表。
+- 重复采集同一业务对象时保留独立采集消息，不覆盖历史。消息主键唯一性与业务去重严格区分；相同 message_id 冲突须明确报错，不通过忽略冲突或更新既有记录伪装写入成功。
+
+### 8.2 写入与事务
+
+- 使用参数化 SQL，禁止拼接输入数据形成 SQL。
+- 启用 WAL 模式，并设置有限数据库锁等待时间。WAL 不会消除 SQLite 单写入者限制。
+- 使用明确的事务边界，根据实际调用需求实施批量事务写入；写入失败必须回滚对应事务并报告错误。
+- 禁止静默丢弃、覆盖历史消息或伪装成功。
+- 不提前实现无实际调用需求的批量接口、写入队列、并发调度器及自动重试机制。第 5 节的一般有限重试原则不构成提前实现 Sink 自动重试的授权。
+- 不在缺乏性能实验的情况下承诺具体写入吞吐量。
+
+### 8.3 时间与数据完整性
+
+- received_at 和非空 source_timestamp 入库前统一转换为 UTC，使用固定六位微秒精度的 ISO 8601 时间格式（YYYY-MM-DDTHH:MM:SS.ffffff+00:00）。
+- 缺失的 source_timestamp 和 source_time_field 使用 SQL NULL，不保存为空字符串或字符串形式的 null。
+- 不修改 raw_data 中的原始时间内容。
+- JSON 序列化须保留数据语义，拒绝无法合法序列化的数据及非标准 JSON 数值（如 NaN、Infinity、-Infinity）。
+- 禁止通过 default=str 静默转换不支持的数据类型，禁止静默丢弃字段或改变数据语义。
+- Sink 不修改输入 InternalMessage 对象；UTC 转换和序列化在持久化表示中完成，不回写输入对象。
+
+### 8.4 模块与接口边界
+
+- SQLite Sink 只负责持久化，不承担网络采集、业务解析、语义映射或业务去重。
+- 后续查询能力面向 InternalMessage 契约提供，不向 Semantic Object 层暴露内部数据库表结构或 SQL 实现。
+- 查询、分页、历史重放和增量消费能力按实际需求开发；设计目标不代表这些能力已经实现。
+- 不提前创建未调用函数、ABC 抽象类、ORM 或迁移框架。
+
+### 8.5 数据安全与部署
+
+- 实验输出数据库、WAL 文件、SHM 文件等不得提交 Git；测试必须使用独立临时数据库。
+- 禁止访问或修改最小工厂正式数据库作为 Sink 写入目标。
+- 后续 Docker 部署使用持久化存储卷。
+- 禁止通过跨主机网络文件系统共享 WAL 模式数据库。
+
+### 8.6 未来存储方案迁移条件
+
+当存在以下实际需求或经过验证的性能瓶颈时，重新评估 PostgreSQL 等服务端数据库：
+
+1. 多主机或独立服务需要直接通过网络访问共享数据库。
+2. WAL 与批量事务优化后仍无法满足写入吞吐量及锁等待要求。
+3. 高频复杂 JSON 查询、索引或分析需求已超出 SQLite 实际性能能力。
+
+不得仅因 Docker 容器化、记录数量增长或其他数据库功能更丰富而提前迁移。
