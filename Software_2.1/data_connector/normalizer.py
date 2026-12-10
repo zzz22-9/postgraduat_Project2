@@ -32,6 +32,13 @@ def normalize(record:ParsedRecord) -> InternalMessage:
             "order_id": data["order_id"],
             "work_order_id": data["work_order_id"]
         }
+    elif record_type == "equipment":
+        object_hint = {
+            "object_type": "Equipment",
+            "object_id": data["equipment_id"]
+        }
+
+        context = {}
 
     else:
         raise ValueError(f"不支持的记录类型：{record_type}")

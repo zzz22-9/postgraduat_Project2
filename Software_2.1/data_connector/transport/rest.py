@@ -1,13 +1,14 @@
 import requests    #向最小工厂发送HTTP请求
 from datetime import datetime, timezone
 from data_connector.models import RawMessage   #将采集到的数据封装成公共数据结构
+from collections.abc import Set
 
 #确定输入，确定调用者应该提供什么信息
 def fetch_rest(
         source_id: str,
         endpoint: str,          #请求地址
         *,                    # *表示后面的参数必须通过参数名称传入
-    allowed_endpoints: set[str], #允许访问的接口合集
+    allowed_endpoints: Set[str], #允许访问的接口合集
     timeout: float = 5.0        #请求超时时间
 ) -> RawMessage:  
     

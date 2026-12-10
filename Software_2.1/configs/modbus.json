@@ -1,0 +1,57 @@
+{
+    "schema_version": "1.0",
+    "endpoints": [
+        {
+            "source_id": "MODBUS_01",
+            "host": "127.0.0.1",
+            "port": 15020,
+            "timeout": 5.0,
+            "unit_id": 1,
+            "function_code": 3,
+            "start_address": 0,
+            "count": 4,
+            "byte_order": "big",
+            "equipment_id": "E-MOVE",
+            "equipment_name": "Robot_01",
+            "source_doc": "docs/Modbus_TCP_技术审查与实施方案.md#3",
+            "registers": [
+                {
+                    "register_ref": "40001",
+                    "offset": 0,
+                    "field": "current_a",
+                    "data_type": "uint16",
+                    "divisor": 1000,
+                    "value_type": "float",
+                    "unit": "A"
+                },
+                {
+                    "register_ref": "40002",
+                    "offset": 1,
+                    "field": "temperature_c",
+                    "data_type": "uint16",
+                    "divisor": 10,
+                    "value_type": "float",
+                    "unit": "degC"
+                },
+                {
+                    "register_ref": "40003",
+                    "offset": 2,
+                    "field": "load_percent",
+                    "data_type": "uint16",
+                    "divisor": 10,
+                    "value_type": "float",
+                    "unit": "%"
+                },
+                {
+                    "register_ref": "40004",
+                    "offset": 3,
+                    "field": "alarm_code",
+                    "data_type": "uint16",
+                    "divisor": 1,
+                    "value_type": "int",
+                    "unit": ""
+                }
+            ]
+        }
+    ]
+}

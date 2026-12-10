@@ -263,6 +263,71 @@ class TestNormalizer(unittest.TestCase):
             2
         )
 
+    # 10. 测试 Modbus 设备记录的身份映射和采集信息透传
+    def test_equipment_normalization(self):
+        record = ParsedRecord(
+            source_id="MODBUS_01",
+            protocol="Modbus-TCP",
+            endpoint="modbus://127.0.0.1:15020/unit/1/holding-registers?address=0&count=4",
+            received_at=datetime(2026, 12, 10, 0, 0, tzinfo=timezone.utc),
+            data={
+                "equipment_id": "E-MOVE",
+                "equipment_name": "Robot_01",
+                "current_a": 2.417,
+                "temperature_c": 28.5,
+                "load_percent": 60.4,
+                "alarm_code": 0,
+            },
+            record_type="equipment",
+            metadata={
+                "raw_registers": [2417, 285, 604, 0],
+                "source_doc": "docs/Modbus_TCP_技术审查与实施方案.md#3",
+            },
+        )
+
+        message = normalize(record)
+
+        self.assertEqual(
+            message.object_hint,
+            {"object_type": "Equipment", "object_id": "E-MOVE"},
+        )
+        self.assertEqual(message.raw_data, record.data)
+        self.assertEqual(message.context, {})
+        self.assertIsNone(message.source_timestamp)
+        self.assertIsNone(message.source_time_field)
+        self.assertEqual(message.metadata, {**record.metadata, "record_type": "equipment"})
+        self.assertEqual(message.source_id, record.source_id)
+        self.assertEqual(message.protocol, record.protocol)
+        self.assertEqual(message.endpoint, record.endpoint)
+        self.assertEqual(message.received_at, record.received_at)
+        self.assertEqual(message.schema_version, "1.0")
+
+    # 11. 测试不同设备编号与输入字典保护
+    def test_equipment_input_is_preserved(self):
+        record = make_record(
+            record_type="equipment",
+            data={"equipment_id": "E-TEST-02", "current_a": 1.5},
+            metadata={"raw_registers": [1500], "source_doc": "test-source"},
+        )
+
+        message = normalize(record)
+
+        self.assertEqual(message.object_hint["object_id"], "E-TEST-02")
+        message.raw_data["current_a"] = 2.0
+        message.metadata["source_doc"] = "changed"
+
+        self.assertEqual(record.data, {"equipment_id": "E-TEST-02", "current_a": 1.5})
+        self.assertEqual(record.metadata, {"raw_registers": [1500], "source_doc": "test-source"})
+
+    # 12. 缺少设备编号时应明确报错
+    def test_equipment_missing_id_raises_key_error(self):
+        record = make_record(record_type="equipment", data={"equipment_name": "Robot_01"})
+
+        with self.assertRaises(KeyError) as error:
+            normalize(record)
+
+        self.assertEqual(error.exception.args, ("equipment_id",))
+
 
 if __name__ == "__main__":
     unittest.main()
