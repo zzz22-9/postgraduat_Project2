@@ -1,6 +1,6 @@
 # Modbus TCP 技术审查与实施方案
 
-日期：2026-12-09（北京时间）。适用范围：Software_2.1 第一层 Data Connector。当前阶段为 Modbus TCP 接入准备，未完成真实通信或端到端验收。
+日期：2026-12-09（北京时间）。适用范围：Software_2.1 第一层 Data Connector。最新状态见第12节：V1 本机真实通信、落库与连接拒绝保护已通过，独立审查和工程收尾待完成；前文保留历史过程。
 
 ## 1. 阶段目标与事实依据
 
@@ -196,3 +196,29 @@ Parser 输入 RawMessage + 已验证的单块配置，输出 list[ParsedRecord]�
 当前用户报告：configs/modbus.json 已创建且 JSON 语法校验成功；Parser 18 项离线测试通过，手动构造 RawMessage 解析得到 E-MOVE/Robot_01、2.417 A、28.5 degC、60.4%、整数报警0（非实时采集，接收时间为手动构造）。已审阅用户贴出的 Parser 源码，确认接口兼容并发现 divisor 接受 float 的偏差，正整数修正后的实际专项回归尚未取得证据。Normalizer 已增加 equipment 分支，用户贴出实际代码，其他逻辑保持；报告修改前9项、修改后12项专项测试通过，源码审查通过，测试源码尚未独立核查。以上本地代码尚未同步远端；不将离线测试描述为真实 TCP 或落库验收。
 
 下一次只授权配置加载与校验模块及专项测试（沿用第9.3节完整约束）；Parser 正整数修正回归作为只读核验前置项，若未修正或回归失败须单独报告，不擅自修改 Parser。Runner 后续单独授权，不在本次配置开发中实现。真实 Robot_01 端到端验收、异常专项及全量回归仍待完成。本次仅更新远端文档，不改本地代码，不自行同步 Git。
+
+## 12. Modbus TCP V1 本机真实通信、落库及连接拒绝验收（2026-12-10）
+
+本节更新第1、9—11节的历史停点。证据来自用户本地 PowerShell 源码输出、Codex 执行报告、实际采集日志及 SQLite 独立只读查询；ChatGPT 未在用户电脑重新运行测试。当前 V1 正常主链及连接拒绝保护通过，完整工程收尾仍待独立审查、Git 安全同步及未覆盖异常项的裁决。
+
+### 12.1 实现与离线回归
+
+- Parser divisor 约束已修复为 type(divisor) is not int or divisor <= 0；用户 Select-String 磁盘输出核实第93—94行，Codex 报告19项通过。此前接受浮点和 inf 导致的漏洞已修正。
+- Normalizer 仅增加 equipment 分支，Equipment / equipment_id，context={}，源时间缺失时两字段 None；报告12项通过。
+- data_connector/modbus_config.py 已实际源码审查；20项专项通过为 Codex 报告。静态校验、UTF-8、点表覆盖、保留字段、严格整数、原样返回配置。最终六项寻址判重为 host/port/unit_id/function_code/start_address/count（更新第9.3节早期五项表述）；不检查 source_doc 实际文件是否存在。
+- 实际 Runner 路径 data_connector/runners/modbus_runner.py，入口 run_modbus_once(config_path, db_path)。源码已审查：全量配置校验先于 SQLiteSink 和采集，按块 partial 装配，包装 Parser 在 Validator 前注入 config_schema_version，复用 Pipeline，异常停止后续块，finally 关闭 Sink，前序块可独立提交。若 close 同时失败可能覆盖主异常，暂记录为边界。Codex 报告6项 Runner 专项及115项 Connector 离线回归通过；专项测试源码未独立审阅。
+- 本地报告分支 feat/task21-rest-learning-20261125，21:25 核查 HEAD 2beadac210b4a8dc17e2e823294b3246eb39306c，未新增提交、暂存区为空。最终验收后 Git 状态尚未重新核查。
+
+### 12.2 真实 TCP 和数据库验收
+
+启动 scripts/modbus_test_server.py，127.0.0.1:15020，Unit ID 1，FC03，起始偏移0、数量4，Server 每秒更新 Robot_01 合成寄存器样本。用户在第二终端连续调用 run_modbus_once 60次，间隔 sleep(0.5)，使用独立输出库 acceptance/modbus_e24301a8.db。采集 UTC 13:40:22.055032 至 13:40:52.558299（北京时间21:40:22至21:40:52）。全部60次真实通信成功，报警状态序列为1×11、0×24、1×23、0×2；覆盖过载、正常恢复、再过载及再次恢复。重复寄存器值符合约0.5秒采集/1秒更新的设计。
+
+以 mode=ro 独立回读：60行、60个唯一 message_id、PRAGMA integrity_check=ok、报警1为34条、报警0为26条，校验错误0，PASS。逐条核对 raw_data、raw_registers 的缩放、设备身份 Equipment/E-MOVE、空 context、源时间两字段 NULL、config_schema_version 字符串1.0、消息 schema_version 1.0、来源及协议。首条 [4372,872,1093,1] 对应4.372 A、87.2 degC、109.3%、整数报警1，endpoint 为 modbus://127.0.0.1:15020/unit/1/holding-registers?address=0&count=4。正式数据库未作为本次验收目标。
+
+### 12.3 Server 停止后异常验证
+
+用户 Ctrl+C 停止 Server 后，重新调用同一 Runner，实际收到 WinError 10061（连接被拒绝），向调用方抛出 ConnectionError：无法连接 Modbus Server：127.0.0.1:15020。异常前后独立只读快照均60行，全行内容比较相等，integrity_check=ok，PASS。未产生虚假设备消息或新增行。此证据为连接拒绝，不等于已建立连接后的响应超时、非法地址异常响应或恶意报文实测。
+
+### 12.4 范围与下一步
+
+V1 本机动态合成回放→真实 Modbus TCP→统一消息→SQLite 主链与连接拒绝保护验收通过。未声称物理工业设备现场接入；响应超时、非法地址真实网络专项、长期连续运行及多协议统一链路仍未现场实测。原先第9.4节列出的未覆盖网络异常项须在最终独立审查中明确是补测还是延期，不得标为通过。下一步 Gemini 最终审查、精确 Git 状态及提交边界核查，经用户授权后同步，随后 MQTT。保留原协议分配，不重写 REST 或 Modbus；MQTT 源端 Topic、方向和真实 Broker 先核实。此次仅追加远端文档，不改本地业务代码、测试、正式配置、数据库或本地 Git 状态。
