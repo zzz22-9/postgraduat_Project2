@@ -110,3 +110,63 @@ Server 固定 1 秒更新，顺序为正常 12 条→过载 12 条→恢复正�
 5. 独立临时 SQLite 验收、原 67 项及新增测试全量回归，归档证据，再进入 MQTT。
 
 本次仅更新云端此文档；用户本地代码及未提交成果不受影响。后续同步应先核对差异，不直接 pull 或覆盖本地文件。
+
+## 9. 2026-12-10 动态通信、Transport 验收及第三轮 Gemini 独立审查裁决
+
+本节覆盖此前有关动态通信、Transport 尚未实施及配置契约待定的历史状态。以下区分实际运行证据与拟实施设计，未修改任何本地业务代码。
+
+### 9.1 实际进度和验收证据
+
+- 用户本地动态 Server 实际输出正常12条、过载12条及恢复正常样本，独立 Client 实际读取变化值并观察报警恢复；已看到18次请求/响应配对日志。不能把计划的54次轮询当成已观察次数，也不声称所有样本均被 Client 读取。单设备真实通信成立；多设备 Server 尚无实际验收证据。
+- 停止 Server 后独立 Client 输出 Connection to (127.0.0.1, 15020) failed: timed out、Connected: False，证明该次停止服务后的连接失败；不等同于已验证请求响应超时或非法地址。
+- 用户已完成本地 data_connector/transport/modbus_tcp.py 编写和学习，并手动调用 fetch_modbus_tcp(source_id="MODBUS_01", host="127.0.0.1", port=15020, unit_id=1, start_address=0, count=4)，实际返回如下：
+  - source_id=MODBUS_01；protocol=Modbus-TCP；endpoint=modbus://127.0.0.1:15020/unit/1/holding-registers?address=0&count=4。
+  - received_at=2026-12-10 07:53:28.795439+00:00；payload 类型 bytes；十六进制 09 71 01 1d 02 5c 00 00；长度8；metadata 中 host、port、unit_id、function_code=3、start_address、register_count=4 与请求一致；raw_registers=[2417,285,604,0]。
+- 上述证据支持一次真实 FC03 采集和 RawMessage 封装成功；动态独立 Client 验证不是正式 Transport 自动化验收。Parser、Normalizer 扩展、Runner、SQLite 端到端、协议异常响应/响应超时专项及全量回归尚待开发或验证。
+- Transport 现采用每次调用建立并关闭连接的单次采集方式。Modbus 为主动轮询而非被动订阅；短连接不等于不能持续轮询，但不具备连接复用。后续周期调度、长连接、断线重连独立规划，现不重写已通过手动验证的 Transport。
+- 实际 RawMessage 中仅有通信寻址，无 E-MOVE/Robot_01 业务身份。已读取 robot_normal.jsonl 首行确认身份和寄存器；该身份需由可信的外部绑定提供，不能根据 Unit ID 或寄存器值猜测。
+
+### 9.2 第三轮独立审查逐项裁决
+
+审查依据：用户提供的 Gemini 第三轮审查文本、上述本地实际输出、GitHub 当前分支已提交源码（非最新未提交本地源码）。已重新核对 models.py（a69c03b5）、normalizer.py（fb7ece7e）、validator.py（0506f3ab）、sink/sqlite_sink.py（bd111f05）及 minimal_factory/synthetic_signals/generated_v1/manifest.json（6f148cc5，均为文件 blob SHA 前缀）。
+
+| 意见 | 裁决 |
+| --- | --- |
+| 外部可信配置绑定设备身份；采集侧身份与语义对象层分离 | 采纳。只提供设备身份和对象提示，不做跨系统实体对齐、关系建模。 |
+| Runner 装配 Transport/Parser，保留 Pipeline 等公共接口 | 采纳。保持函数式 API、partial，不引入通用配置框架。 |
+| RawMessage.payload 统一 bytes | 修正。实际公共模型为 Any，仅 Modbus V1 明确 bytes；不限制其他协议，不修改 models.py。 |
+| 短连接及后续有状态 fetch 接口 | 采纳为当前取舍及未来可能方案；不提前实现长连接。 |
+| schema_version + endpoints 数组 | 采纳。每个 endpoint 表示一个采集块，而非必然一台物理设备；同一 equipment_id 可以绑定多个块，source_id 按采集块唯一。 |
+| divisor、value_type、Decimal | 部分采纳。使用整数 divisor 和显式 int/float；int 要求 divisor=1 并保留原始整数，float 使用 raw/divisor；当前点表 2417/1000=2.417、285/10=28.5、604/10=60.4，无需 Decimal，且转回 float 也不保证所有十进制值精确表示。 |
+| data_type、byte_order、function_code、register_ref、unit 等 | 采纳。V1 只支持 FC03、uint16、big；不支持值启动即拒绝，不宣称已实现其他功能码、多寄存器类型或字节序。 |
+| RawMessage 与配置身份及长度匹配 | 采纳。补充 payload 类型、canonical endpoint、metadata 类型及 raw_registers 一致性校验；解包以 payload 为准，不把 raw_registers 当第二解析数据源。 |
+| Server 与 Connector 独立配置 | 采纳。两端不互相导入，不共享运行时配置；共同依据为已核实点表及上游素材、部署绑定。集成测试用独立预期值验证。配置校验不能证明现实物理设备身份，仍需现场配置/台账确认。 |
+| 配置加载期静态校验 | 采纳，提升 P0。所有配置在连接、写库前校验；禁止静默错配。 |
+| 多设备验收只做构造测试；上游仅 Robot 素材 | 修正。manifest 实际还列出 CNC_01/E-ASM 的 normal/overload 各12条；仅 Robot_01 已有真实 Modbus TCP 证据。当前真实端到端聚焦 Robot，不扩大范围、不伪造上游数据；双设备及同设备多块通过构造 RawMessage/配置的测试实际验证，不冒充多设备真实通信。 |
+
+源码结论：ParsedRecord 可携带 equipment 类型及任意字典数据；Normalizer 当前仅支持 order/work_order，必须最小增加 equipment 分支（Equipment/E-MOVE，context={}，不虚构关系）；源数据无 created_at，source_timestamp/source_time_field 均 None。Validator 未限定 object_type 枚举，非空字符串的 Equipment/object_id 可通过现有通用约束；SQLiteSink JSON 字典允许 str/int/float/bool/None/list/dict，禁止 bytes、Decimal 等，表无设备类型限制。公共模型、Validator、SQLiteSink 不因 equipment 预先修改；尚待实际测试。
+
+### 9.3 V1 最终设计基线（待实施）
+
+路径 configs/modbus.json；顶层 schema_version="1.0"、endpoints 非空数组。每个采集块包括 source_id、host、port、timeout、unit_id、function_code、start_address、count、byte_order、equipment_id、equipment_name、source_doc、registers。source_doc 指向核实点表的来源说明（本项目为本文第3节及上游素材/manifest）；配置文件 Git 历史追踪映射修改，schema_version 是结构版本而非映射修订号。Parser 输出 metadata 补充 config_schema_version、source_doc，保留通信参数和 raw_registers。温度单位沿用上游 manifest 的 degC。
+
+当前唯一实际配置：MODBUS_01 / 127.0.0.1:15020 / timeout=5.0 / unit_id=1 / FC03 / start_address=0 / count=4 / big / E-MOVE / Robot_01。
+registers 各项含 register_ref、offset（相对于读取块起点）、field、data_type、divisor、value_type、unit：
+- "40001", 0, current_a, uint16, 1000, float, A
+- "40002", 1, temperature_c, uint16, 10, float, degC
+- "40003", 2, load_percent, uint16, 10, float, %
+- "40004", 3, alarm_code, uint16, 1, int, 空字符串
+
+V1 配置加载约束：支持且严格校验 schema_version；非空身份/地址/字段/来源说明；端口、Unit ID、地址、数量、超时遵循现有 Transport 边界；数值严格区分 bool 与 int。source_id 全局唯一；相同 host/port/unit_id/function_code/start_address 不重复；同一设备可有不同采集块；同一设备编号的名称保持一致。每块 offset 为相对零基偏移且在范围内、唯一；V1 要求全部 count 个寄存器均有定义，不默默丢弃未配置寄存器；field 唯一且不能覆盖 equipment_id、equipment_name 或触发当前 Normalizer 的 created_at 源时间解析；register_ref 与本项目约定的 40001+start_address+offset 一致（仅支持该参考编号约定，不宣称适配所有厂商点表编号）；divisor 为正整数、int 时为1；FC03/uint16/big 以外拒绝。对明确设计的不同起始地址采集块，不预先禁止一切范围重叠；不将重叠自动解释为不同设备。使用标准库，是否采用 dataclass 由实际最小代码需要决定，不强制新框架。
+
+Parser 输入 RawMessage + 已验证的单块配置，输出 list[ParsedRecord]（单元素）；校验 protocol、source_id、endpoint、metadata 中 host/port/unit_id/function_code/start_address/register_count 与配置一致（含严格数值类型），payload 为 bytes 且长度 count*2，解包后与严格 UInt16 整数列表 raw_registers 完全一致；按点表换算，data 包含设备身份及工程量，record_type=equipment。不直接依赖 pymodbus 或测试 Server。Normalizer 仅新增 equipment 分支；Runner 加载全部配置并校验后，通过 partial 按块装配并运行 Pipeline，每块一次采集，使用现有 SQLiteSink 并 finally 关闭。不同采集块是独立 Pipeline 调用，不声称跨块全局事务原子性。持续调度另立任务。
+
+### 9.4 实施顺序与验收
+
+1. 创建配置文件及最小加载校验逻辑；先确定契约，不改已验证 Transport。验证双设备配置、同设备多块、重复 source_id/寻址、非法点表、保留字段冲突及不支持类型，非法配置不得连接或写库。
+2. 实现 Parser；验证正常/过载样本、int/float 类型、跨设备错配、协议/寻址不符、payload 类型/长度不符、raw_registers 不一致，构造双设备绑定测试；实际网络异常测试与构造数据测试分别标注。
+3. 最小扩展 Normalizer equipment，验证 object_hint、空 context、源时间均 None，保持 order/work_order 行为。
+4. Runner 装配；用真实 Robot Server 验收 SQLite 独立临时库，按实际服务端寄存器与独立预期工程量对照，检查设备身份、UTC 接收时间、源时间 NULL、原始寄存器、JSON int/float、配置来源；单次失败不得产生成功消息或该次部分写入；不宣称多块原子事务。
+5. 补齐非法地址、连接失败、响应超时等既定专项及全量回归（原67项及新增），归档实际结果；未运行不得标记通过。然后进入 MQTT。
+
+本节设计尚未实现，未创建 configs/modbus.json、未修改 Transport 或其他业务代码。云端仅追加本审查文档，不覆盖本地学习注释或未提交工作；同步仍需先核对 Git 差异。
