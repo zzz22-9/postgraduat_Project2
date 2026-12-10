@@ -68,3 +68,45 @@ Unit ID 1，FC03（Read Holding Registers），起始偏移 0，数量 4，每�
 不修改 Minimal Factory 核心仿真逻辑、正式数据库及历史仿真产物。Server 仅绑定隔离 loopback 地址，Client 使用只读 FC03，不连接文档示意的 192.168.10.30:502。测试输出数据库独立，实际端口未定。业务代码由用户分步参与开发，Gemini 独立审查，结论逐项核验。
 
 当前停点：点表、审查裁决和本地依赖准备已完成；设备身份绑定细节、实际 API 和端口仍需核实；尚未启动 Modbus TCP Server、尚未实现 Modbus 适配器或进行真实通信。下一步为隔离真实 TCP Server 准备。本次云端操作仅新增此文档，不同步本地 REST Runner 或 requirements.txt，不修改其他代码或文档。
+
+## 8. 2026-12-10 进度更新与第二轮 Gemini 独立审查裁决
+
+本节为最新状态，覆盖前文关于 API、端口未定及尚无真实通信证据的历史描述，保留原审查记录。
+
+### 8.1 已取得的实际证据
+
+- 本地 Python 3.14.6 / pymodbus 3.16.3；通过实际源码确认旧 datastore Context 类已弃用；直接使用 pymodbus.simulator 中 SimData、SimDevice、DataType，及 ModbusTcpServer。SimData 的列表 values 使用默认 count=1，地址从 0 开始。单 SimData 属共享寄存器模式，本夹具仅验收 FC03，不宣称四类寄存器隔离。
+- 用户已创建 Software_2.1/scripts/modbus_test_server.py，静态版本已启动在 127.0.0.1:15020，Unit ID 1；独立 Client 真实 FC03 请求 address=0、count=4、device_id=1，成功返回 ReadHoldingRegistersResponse(dev_id=1, transaction_id=1, registers=[2417, 285, 604, 0])，与原始首行一致。响应的 count 属性显示 0，不作为读取数量依据，使用实际 registers 长度。
+- 仅静态真实通信已通过。动态回放、服务端请求日志、异常通信、正式 Modbus Transport/Parser/Normalizer/Runner、SQLite 端到端及全量回归均待实施或验收。未同步本地 Server 和依赖文件。
+
+### 8.2 上游核查与选型
+
+核查基线：5fda38085b84c88a07d646ae3bf5e09e81521706（GitHub 已提交版本，不代表未提交本地代码）。
+- simulation/engine.py L60、L282 使用 simpy.Environment() 和 env.run()，非墙钟步进。
+- engine.py L121-L152 与 simulation/continuous.py 已实现虚拟时间下基于可追溯合成模板的连续派生信号及 telemetry.jsonl 写入，不能说完全没有连续信号生成；不是真实物理传感器模型。
+- simulation/field_protocols.py L197-L222 从素材读取并编码 local_frame；simulation/service.py 已有线程池与 telemetry 只读读取方法，但在本次检查的模块中未发现现成的 SimPy 到 asyncio Modbus Server 桥接。
+- 因此采纳方案 B（完整离线序列回放 + 真实 TCP），淘汰 A（仅两条固定样本切换），C（在线仿真联动）归 minimal_factory 后续独立任务；不在当前主线改造上游。Gemini 的三个前置条件作为范围控制启发，不视为实现在线联动的普遍必要条件。
+
+### 8.3 第二轮审查逐项裁决及回放契约
+
+| 意见 | 裁决 |
+| --- | --- |
+| 方案 B、测试桩归 scripts，正式业务不依赖测试桩 | 采纳 |
+| 独立更新节拍与 FC03 轮询 | 采纳，不以读取触发下一样本 |
+| 时间戳 | 修正后采纳：received_at 为实际接收 UTC，source_timestamp/source_time_field 均为 None |
+| 20 正常 / 10 过载 / 恢复 | 修正后采纳：远端实际两份素材各 12 条，sample_interval_s=1，全部按文件顺序循环回放，正常报警 0、过载报警 1；不编造额外样本 |
+| 配置注入 | 采纳显式设备绑定、既有点表，不引入通用配置框架；E-MOVE 是设备身份，Robot_01 是名称，source_id 独立；物理量换算在 Parser，Server 只回放 UInt16 |
+| 正式适配器实现 | 采纳功能边界，沿用函数式 API 与 partial Runner 装配，不强制引入三个新类；按第4节模块路径实现 |
+| 验收和回归 | 采纳，沿用第6节；不声称本地尚未运行的测试通过 |
+
+Server 固定 1 秒更新，顺序为正常 12 条→过载 12 条→恢复正常并循环（名义周期 24 秒）。Client 手动验收建议独立 0.5 秒轮询；该参数仅为测试设置，不保证操作系统调度下每个样本必被采集，也不是正式工业采集频率。回放工况切换是测试剧本，不代表真实物理过程。启动前一次性只读加载并校验两份素材；回放期间更新内存寄存器，记录实际请求/响应和样本索引；退出释放 Server。保留用户原有学习注释，修正因代码变更而不准确的描述。无需再重复已完成的 API 检查。
+
+### 8.4 当前实施顺序
+
+1. 本节记录选型及点表（点表沿用第3节）。
+2. 一次性完善现有 scripts/modbus_test_server.py，保留学习注释；不修改 minimal_factory、正式适配器或原始素材。
+3. 独立 Client 验收动态序列、报警触发/恢复、真实请求日志、非法地址和停止服务后的失败；超时等专项按既定测试计划覆盖。
+4. 完成正式 Modbus Transport、Parser、Normalizer 最小扩展、Runner；既有 Pipeline、Validator、SQLiteSink 尽量保持不变。
+5. 独立临时 SQLite 验收、原 67 项及新增测试全量回归，归档证据，再进入 MQTT。
+
+本次仅更新云端此文档；用户本地代码及未提交成果不受影响。后续同步应先核对差异，不直接 pull 或覆盖本地文件。
