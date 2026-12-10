@@ -186,3 +186,13 @@ Parser 输入 RawMessage + 已验证的单块配置，输出 list[ParsedRecord]�
 - 保留原有学习注释、明确调用链、禁止未调用函数和无需求抽象；关键节点更新 docs，Gemini 审查意见逐项核查记录；不重复已经通过的 API/静态通信检查。正式验收以实际日志、SQL 和测试结果为准，未执行不标记通过。
 
 本次为用户确认的范围澄清及开发约束记录，不修改业务代码、配置或本地文件。
+
+## 11. Runner 与配置校验组织方式裁决及当前停点
+
+用户转达 Gemini 架构审查结论，确认采用方案 A：独立 data_connector/modbus_config.py（纯函数 load_modbus_config(path) -> dict）和轻量 Modbus Runner。三层配置、跨字段约束及独立测试已具备拆分必要性；不建立类、通用配置框架或额外数据模型。配置全量校验必须先于网络连接和 SQLiteSink 初始化；保留已有 Transport、Parser 的运行时校验，不重构公共模块。
+
+配置版本透传意见：修正 Gemini 首选 Sink 包装方案，采用 Runner 包装 Parser，在 ParsedRecord.metadata 中注入顶层 config_schema_version，经 Normalizer 复制 metadata 后进入 Validator，再持久化；避免在校验后改变消息。不硬编码版本，不改变 config 输入、不修改 Parser/Pipeline/Normalizer/SQLiteSink 接口。现有 Validator 不专门要求该字段，故专项测试应实际确认其值及最终落库结果；这是架构裁决，尚未实现。Runner 路径此前第4节为 runners/modbus_runner.py，本轮转述为 data_connector/modbus_runner.py；实际 Runner 开发授权时核对本地 REST Runner 目录并明确路径，不并存两套入口。
+
+当前用户报告：configs/modbus.json 已创建且 JSON 语法校验成功；Parser 18 项离线测试通过，手动构造 RawMessage 解析得到 E-MOVE/Robot_01、2.417 A、28.5 degC、60.4%、整数报警0（非实时采集，接收时间为手动构造）。已审阅用户贴出的 Parser 源码，确认接口兼容并发现 divisor 接受 float 的偏差，正整数修正后的实际专项回归尚未取得证据。Normalizer 已增加 equipment 分支，用户贴出实际代码，其他逻辑保持；报告修改前9项、修改后12项专项测试通过，源码审查通过，测试源码尚未独立核查。以上本地代码尚未同步远端；不将离线测试描述为真实 TCP 或落库验收。
+
+下一次只授权配置加载与校验模块及专项测试（沿用第9.3节完整约束）；Parser 正整数修正回归作为只读核验前置项，若未修正或回归失败须单独报告，不擅自修改 Parser。Runner 后续单独授权，不在本次配置开发中实现。真实 Robot_01 端到端验收、异常专项及全量回归仍待完成。本次仅更新远端文档，不改本地代码，不自行同步 Git。
