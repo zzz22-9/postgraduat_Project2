@@ -170,3 +170,19 @@ Parser 输入 RawMessage + 已验证的单块配置，输出 list[ParsedRecord]�
 5. 补齐非法地址、连接失败、响应超时等既定专项及全量回归（原67项及新增），归档实际结果；未运行不得标记通过。然后进入 MQTT。
 
 本节设计尚未实现，未创建 configs/modbus.json、未修改 Transport 或其他业务代码。云端仅追加本审查文档，不覆盖本地学习注释或未提交工作；同步仍需先核对 Git 差异。
+
+## 10. 设备与协议分配及后续开发约束（2026-12-10 用户确认）
+
+用户明确说明：项目原计划三台设备采用三种设备数据协议。当前仅采集 Robot_01 的 Modbus 数据是按原设备协议分配实施，并非 Modbus 缺少其他设备素材、必须补充真实多设备 Modbus 验收或适配器只能采集一台设备。本节澄清第9节相关表述。
+
+核对已提交 minimal_factory/simulation/field_protocols.py（blob ac7cfed6）L19、L114–224、L234–241：Robot_01/E-MOVE 的设备数据采用 Modbus-TCP（holding registers）；CNC_01/E-ASM 采用 OPC-UA（节点值及状态）；Vision_01/E-QC 采用 HTTP-Vision-Webhook（图像引用和检测结果）。MQTT 在现有源码中是 MES 面向目标设备的 command/PUBLISH，支持不同设备编号，CLI 示例向 CNC 下发，不能等同于 Vision 设备数据协议。若后续拟改为 Vision MQTT 数据采集，应另行明确需求、Topic/载荷及验收，不擅自改变源端协议分配。已完成的 REST 验收仅覆盖 ERP/MES 订单、工单，不代表 Vision Webhook 已接通。
+
+后续必须注意：
+- Modbus 真实 TCP→SQLite 验收只绑定 Robot_01/E-MOVE；不把 CNC/视觉数据伪装为 Modbus，也不为测试改变上游仿真或生产端数据。多设备、多采集块配置及错配拒绝仍须用独立构造测试验证，区分测试能力与真实部署范围。
+- source_id 标识采集块，equipment_id 标识业务设备；设备身份、协议寻址、点表来自可信部署配置/源端契约。Server 与 Connector 配置独立，不互相导入；一致性校验不能替代对实际部署身份的确认。协议专用配置不强行共享 Modbus 寄存器模型。
+- 遵循第9.3节配置契约（endpoints、严格类型和唯一性校验、source_doc、FC03/uint16/big 限定、整数 divisor、报警 int、payload 解包与 raw_registers 核对、来源与身份匹配）；不硬编码设备映射，不虚构工单/工序/源时间，不重复编写已经验证的 Transport；单次采集与持续调度/长连接是独立问题。
+- 下一步依序创建配置及加载校验、Parser、Normalizer 最小 equipment 扩展、Runner、真实端到端及回归验收。保持现有 Pipeline/Validator/SQLiteSink 公共契约；真实协议传输合成数据不等于接入真实工业现场设备。
+- 后续 MQTT 和 OPC UA 分别依据实际消息 Topic/载荷及 NodeId/数据类型/状态/时间契约设计，不机械复用 Modbus Parser。MQTT 重点核对命令方向、设备身份及消息确认/线程边界；OPC UA 重点核对 CNC 节点和质量/时间语义。Vision Webhook 的真实接入范围独立明确，不与 ERP/MES REST 验收混同。
+- 保留原有学习注释、明确调用链、禁止未调用函数和无需求抽象；关键节点更新 docs，Gemini 审查意见逐项核查记录；不重复已经通过的 API/静态通信检查。正式验收以实际日志、SQL 和测试结果为准，未执行不标记通过。
+
+本次为用户确认的范围澄清及开发约束记录，不修改业务代码、配置或本地文件。
