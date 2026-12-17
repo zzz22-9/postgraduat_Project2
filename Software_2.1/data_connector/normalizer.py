@@ -32,6 +32,10 @@ def normalize(record:ParsedRecord) -> InternalMessage:
             "order_id": data["order_id"],
             "work_order_id": data["work_order_id"]
         }
+    elif record_type == "equipment_command":
+        # START 指向目标设备，不说明设备已实际运行。
+        object_hint = {"object_type": "Equipment", "object_id": record.metadata["equipment_id"]}
+        context = {"work_order_id": data["wo"], "operation_id": data["op"]}
     elif record_type == "equipment":
         object_hint = {
             "object_type": "Equipment",

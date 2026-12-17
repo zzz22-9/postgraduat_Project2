@@ -1,0 +1,21 @@
+{
+  "schema_version": "2.0",
+  "source_id": "MES_MQTT_01",
+  "host": "127.0.0.1",
+  "port": 1883,
+  "qos": 1,
+  "timeouts": {
+    "tcp": 5,
+    "suback": 5
+  },
+  "queue_size": 512,
+  "accept_retained": false,
+  "equipment_by_topic": {
+    "factory/line1/CNC_01/command": "E-ASM",
+    "factory/line1/Vision_01/command": "E-QC",
+    "factory/line1/Robot_01/command": "E-MOVE"
+  },
+  "keepalive": 15,
+  "reconnect_min": 1,
+  "reconnect_max": 8
+}

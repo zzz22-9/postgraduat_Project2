@@ -329,5 +329,27 @@ class TestNormalizer(unittest.TestCase):
         self.assertEqual(error.exception.args, ("equipment_id",))
 
 
+    def test_command_is_not_equipment_state(self):
+        data = dict(cmd="START", wo="WO-1", op="OP-2", quantity=1, dataset="FIELD-ASSETS-V1")
+        meta = dict(equipment_id="E-ASM", mid=99, qos=1, dup=False, retain=False)
+        record = make_record("equipment_command", data, source_id="MES_A", metadata=meta)
+        record.protocol = "MQTT"
+        record.endpoint = "factory/line1/CNC_01/command"
+        msg = normalize(record)
+        self.assertEqual(msg.raw_data, data)
+        self.assertEqual(msg.source_id, "MES_A")
+        self.assertEqual(msg.object_hint, {"object_type": "Equipment", "object_id": "E-ASM"})
+        self.assertEqual(msg.context, {"work_order_id": "WO-1", "operation_id": "OP-2"})
+        self.assertEqual(msg.received_at, record.received_at)
+        self.assertEqual(msg.metadata, dict(meta, record_type="equipment_command"))
+        self.assertIsNone(msg.source_timestamp)
+        self.assertIsNone(msg.source_time_field)
+
+    def test_command_cannot_infer_equipment_from_source(self):
+        record = make_record("equipment_command", {"wo": "WO", "op": "OP"})
+        with self.assertRaisesRegex(KeyError, "equipment_id"):
+            normalize(record)
+
+
 if __name__ == "__main__":
     unittest.main()
