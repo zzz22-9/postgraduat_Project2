@@ -22,3 +22,6 @@
 /minimal_factory/data/*
 !/minimal_factory/data/protocol_acceptance.json
 /output/
+# Connector acceptance runs include local source copies, logs and SQLite sidecars.
+/Software_2.1/acceptance/
+/Software_2.1/output/

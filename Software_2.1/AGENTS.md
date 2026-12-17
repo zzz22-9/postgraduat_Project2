@@ -2,9 +2,9 @@
 
 适用范围：Software_2.1/ 及其全部子目录。基于 2026-11-26 已确认的 Data Connector 架构。本文是开发约束与架构基准，不是功能完成报告。
 
-V1.1 调整日期：2026-12-02（北京时间）。来源：用户确认的 ChatGPT 与 Gemini 联合技术评审，明确采用 SQLite 取代原 V1 的 JSONL 临时 Sink。本次仅调整 Sink 持久化方案及相应职责说明；InternalMessage V1.0 数据契约、正式五层架构、目录结构及其他模块职责和工程约束保持有效。根目录 AGENTS.md 中既有未提交内容保持原样，其中较早的“SQLite 待确认”等表述以本次明确授权及本文件的 Sink 专项基准为准。
+V1.1 调整日期：2026-12-02（北京时间）。来源：用户确认的 ChatGPT 与 Gemini 联合技术评审，明确采用 SQLite 取代原 V1 的 JSONL 临时 Sink。本次仅调整 Sink 持久化方案及相应职责说明；InternalMessage V1.0 数据契约、正式五层架构、目录结构及其他模块职责和工程约束保持有效。2026-11-26 的“SQLite 待确认”由本文件第 8 节取代。
 
-本轮仅授权架构文档、项目记录、差异审查、现有测试回归、Git Commit 与 Push；不实现 SQLite Sink、不编写建表 SQL、不开发 Pipeline 或其他模块。技术选型确认不代表功能实现或验收通过。下一阶段为 internal_messages 表结构设计及 SQLite Sink 教学开发，须等待用户下一步指令。
+先读[项目总览](../README.md)、根规则与最新日志，核对实际分支、工作区和实现。2026-12-02 的授权只针对当时的架构决策。文中的目标目录和开发顺序用于约束设计，进度以总览及直接证据为准。后续开发仍需用户授权。
 
 ## 1. 开发前必须执行的指令
 
@@ -20,7 +20,7 @@ V1.1 调整日期：2026-12-02（北京时间）。来源：用户确认的 Chat
 
 Data Connector 同时承担统一内部消息的持久化落地职责，作为第一层与第二层之间的数据缓冲层（Landing Zone），支持独立运行与验收、数据追溯、基于 InternalMessage 的历史数据重放，并与后续 Semantic Object 层解耦运行。这是持久化设计目标，实际能力以对应实现及验证为准。当前保存对象为标准化后的 InternalMessage 消息，并非完整的原始网络报文，不宣称已具备原始协议报文重放能力。持久化不包含正式语义对象生成、业务去重或关系建模。
 
-正式要求至少支持 MQTT、OPC UA、REST API、PostgreSQL/MySQL 四类数据源，并可独立运行、联合接入。Modbus 为项目扩展方向。当前先开发 REST 与通用流水线，外部 Database Transport 数据源接入暂缓而非取消。最小工厂 P1 的 MQTT/OPC UA/Modbus 载荷为本地仿真帧或合成遥测；HTTP 读取不等于真实现场协议接入。后续以隔离的真实协议测试服务验证各适配器，不为接入层擅自修改工厂核心逻辑。
+正式要求至少支持 MQTT、OPC UA、REST API、PostgreSQL/MySQL 四类数据源，并可独立运行、联合接入。Modbus 为项目扩展方向。开发顺序以 REST 与通用流水线为起点，保留外部 Database Transport 数据源接入要求。最小工厂 P1 的 MQTT/OPC UA/Modbus 载荷为本地仿真帧或合成遥测；HTTP 读取不等于真实现场协议接入。后续以隔离的真实协议测试服务验证各适配器，不为接入层擅自修改工厂核心逻辑。
 
 ## 3. 目录架构 V1.1（结构沿用 V1）
 
@@ -95,7 +95,7 @@ Software_2.1/
 
 ## 8. SQLite Sink 存储设计基准 V1.1
 
-本节为已确认的设计约束，不是 SQLite Sink 已实现的声明；具体表结构、SQL、接口与实现留待下一阶段教学开发。
+本节记录已确认的设计约束。核对实现时读取 [SQLiteSink](data_connector/sink/sqlite_sink.py) 和[专项测试](tests/test_sqlite_sink.py)。
 
 ### 8.1 存储模型
 
